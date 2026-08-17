@@ -1,0 +1,1396 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8" />
+    <title>Mê Cung FPS - 2 Người Chơi</title>
+    <style>
+        * { margin: 0; padding: 0; overflow: hidden; }
+        body { background: #0a0a0a; font-family: 'Segoe UI', sans-serif; }
+        
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+        }
+        
+        #player1-view, #player2-view {
+            flex: 1;
+            height: 100vh;
+            position: relative;
+            border-right: 3px solid #00ff88;
+        }
+        
+        #player2-view {
+            border-right: none;
+            border-left: 3px solid #ff8800;
+        }
+        
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        
+        /* HUD overlay */
+        .hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 16px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            pointer-events: none;
+            z-index: 10;
+            background: rgba(0,0,0,0.5);
+            padding: 12px 18px;
+            border-radius: 8px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        
+        .hud-p2 {
+            left: auto;
+            right: 20px;
+        }
+        
+        .minimap {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            width: 180px;
+            height: 180px;
+            background: rgba(0,0,0,0.7);
+            border: 2px solid #00ccff;
+            border-radius: 8px;
+            z-index: 10;
+            pointer-events: none;
+            image-rendering: pixelated;
+        }
+        
+        .minimap-p2 {
+            left: auto;
+            right: 20px;
+            border-color: #ff8800;
+        }
+        
+        .controls-hint {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255,255,255,0.4);
+            font-size: 12px;
+            background: rgba(0,0,0,0.6);
+            padding: 6px 14px;
+            border-radius: 20px;
+            z-index: 5;
+            pointer-events: none;
+            white-space: nowrap;
+        }
+        
+        #loading {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            background: #111;
+            color: #0f0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+            z-index: 999;
+            font-family: monospace;
+        }
+        
+        #loading .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #333;
+            border-top: 4px solid #0f0;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin-right: 20px;
+        }
+        
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        /* Popup thông báo */
+        .popup {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            color: #fff;
+            padding: 40px 60px;
+            border-radius: 16px;
+            border: 2px solid #ffcc00;
+            z-index: 100;
+            text-align: center;
+            display: none;
+            backdrop-filter: blur(8px);
+        }
+        
+        .popup h2 { font-size: 36px; margin-bottom: 16px; }
+        .popup p { font-size: 18px; opacity: 0.8; }
+        .popup button {
+            margin-top: 24px;
+            padding: 12px 40px;
+            font-size: 20px;
+            background: #ffcc00;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+        .popup button:hover { background: #ffe066; transform: scale(1.05); }
+    </style>
+</head>
+<body>
+
+<div id="loading">
+    <div class="spinner"></div>
+    <span>ĐANG TẠO MÊ CUNG...</span>
+</div>
+
+<div id="game-container">
+    <div id="player1-view">
+        <div class="hud" id="hud1">
+            <div>❤️ <span id="hp1">100</span></div>
+            <div>🎯 <span id="ammo1">0</span></div>
+            <div>🔑 <span id="keys1">0</span></div>
+            <div>🏆 <span id="items1">0</span></div>
+            <div style="font-size:12px; opacity:0.6; margin-top:4px;">Tầng <span id="floor1">1</span></div>
+        </div>
+        <canvas class="minimap" id="minimap1"></canvas>
+        <div class="controls-hint">P1: WASD di chuyển · Q/E xoay · R/F lên/xuống</div>
+    </div>
+    
+    <div id="player2-view">
+        <div class="hud hud-p2" id="hud2">
+            <div>❤️ <span id="hp2">100</span></div>
+            <div>🎯 <span id="ammo2">0</span></div>
+            <div>🔑 <span id="keys2">0</span></div>
+            <div>🏆 <span id="items2">0</span></div>
+            <div style="font-size:12px; opacity:0.6; margin-top:4px;">Tầng <span id="floor2">1</span></div>
+        </div>
+        <canvas class="minimap minimap-p2" id="minimap2"></canvas>
+        <div class="controls-hint">P2: Chuột xoay · Mũi tên di chuyển</div>
+    </div>
+</div>
+
+<div class="popup" id="popup">
+    <h2 id="popup-title">🎉 THOÁT THÀNH CÔNG!</h2>
+    <p id="popup-desc">Bạn đã tìm thấy lối ra!</p>
+    <button onclick="location.reload()">🔄 CHƠI LẠI</button>
+</div>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+    }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ============================================================
+// 1. CẤU HÌNH & DỮ LIỆU MAP
+// ============================================================
+
+const CONFIG = {
+    cellSize: 2,
+    wallHeight: 3,
+    floorHeight: 0.2,
+    playerRadius: 0.4,
+    moveSpeed: 3.0,
+    rotSpeed: 2.5,
+    monsterSpeed: 1.8,
+    attackCooldown: 1.5,
+    stunDuration: 2.0,
+    viewDistance: 10,
+    maxFloors: 3,
+};
+
+// Map mẫu: 0 = trống, 1 = tường, 2 = cửa (cần key), 3 = cầu thang lên, 4 = cầu thang xuống
+// 5 = vật phẩm (key), 6 = súng, 7 = máu, 8 = lối ra (exit)
+// 9 = vị trí quái vật
+
+// Tạo map thủ công cho từng tầng (để đảm bảo chất lượng)
+function createFloorPlan(floorNum) {
+    // Mỗi tầng là ma trận 21x21 (lẻ để có đường đi rộng)
+    const size = 21;
+    const map = Array(size).fill().map(() => Array(size).fill(1));
+    
+    // Hàm đào hành lang
+    function carve(x, z) {
+        if (x >= 0 && x < size && z >= 0 && z < size) map[x][z] = 0;
+    }
+    
+    // Tạo đường đi dạng mê cung (thuật toán đào đơn giản)
+    function generateMaze(cx, cz) {
+        const dirs = [[0,2],[2,0],[0,-2],[-2,0]];
+        const shuffled = dirs.sort(() => Math.random() - 0.5);
+        for (let [dx, dz] of shuffled) {
+            const nx = cx + dx, nz = cz + dz;
+            if (nx > 0 && nx < size && nz > 0 && nz < size && map[nx][nz] === 1) {
+                map[cx + dx/2][cz + dz/2] = 0;
+                map[nx][nz] = 0;
+                generateMaze(nx, nz);
+            }
+        }
+    }
+    
+    // Khởi tạo map với tường bao quanh, để cửa ra vào sau
+    for (let i = 0; i < size; i++) {
+        map[0][i] = 1; map[size-1][i] = 1;
+        map[i][0] = 1; map[i][size-1] = 1;
+    }
+    
+    // Đào mê cung từ tâm (chẵn)
+    map[1][1] = 0;
+    generateMaze(1, 1);
+    
+    // Thêm phòng lớn ở góc cho đa dạng
+    function carveRoom(cx, cz, w, h) {
+        for (let x = cx; x < cx + w; x++) {
+            for (let z = cz; z < cz + h; z++) {
+                if (x > 0 && x < size-1 && z > 0 && z < size-1) map[x][z] = 0;
+            }
+        }
+    }
+    carveRoom(3, 3, 5, 5);
+    carveRoom(13, 13, 5, 5);
+    carveRoom(3, 13, 4, 4);
+    carveRoom(13, 3, 4, 4);
+    
+    // Đặt vật phẩm và các điểm đặc biệt theo tầng
+    const items = [];
+    const monsters = [];
+    let exitPos = null;
+    let stairsUp = null, stairsDown = null;
+    
+    // Tầng 1: nhiều key, ít quái, exit ở xa
+    if (floorNum === 0) {
+        placeItems(map, items, 6, 'key'); // 6 key
+        placeItems(map, items, 2, 'gun');
+        placeItems(map, items, 3, 'health');
+        monsters.push({ x: 15, z: 15 });
+        monsters.push({ x: 5, z: 17 });
+        exitPos = { x: 19, z: 19 };
+        stairsUp = { x: 1, z: 1 }; // lên tầng 2
+    }
+    // Tầng 2: nhiều quái, ít key, có súng
+    else if (floorNum === 1) {
+        placeItems(map, items, 3, 'key');
+        placeItems(map, items, 3, 'gun');
+        placeItems(map, items, 2, 'health');
+        for (let i = 0; i < 6; i++) {
+            let attempts = 0;
+            while (attempts < 50) {
+                const x = 1 + Math.floor(Math.random() * (size-2));
+                const z = 1 + Math.floor(Math.random() * (size-2));
+                if (map[x][z] === 0 && !isNear(monsters, x, z, 3) && !isNearItem(items, x, z, 3)) {
+                    monsters.push({ x, z });
+                    break;
+                }
+                attempts++;
+            }
+        }
+        exitPos = { x: 1, z: 19 };
+        stairsDown = { x: 1, z: 1 }; // xuống tầng 1
+        stairsUp = { x: 19, z: 1 }; // lên tầng 3
+    }
+    // Tầng 3: boss, nhiều quái, exit
+    else if (floorNum === 2) {
+        placeItems(map, items, 2, 'key');
+        placeItems(map, items, 4, 'gun');
+        placeItems(map, items, 1, 'health');
+        for (let i = 0; i < 10; i++) {
+            let attempts = 0;
+            while (attempts < 50) {
+                const x = 1 + Math.floor(Math.random() * (size-2));
+                const z = 1 + Math.floor(Math.random() * (size-2));
+                if (map[x][z] === 0 && !isNear(monsters, x, z, 3) && !isNearItem(items, x, z, 3)) {
+                    monsters.push({ x, z });
+                    break;
+                }
+                attempts++;
+            }
+        }
+        // Boss
+        monsters.push({ x: 10, z: 10, isBoss: true });
+        exitPos = { x: 19, z: 1 };
+        stairsDown = { x: 1, z: 19 };
+    }
+    
+    return { map, items, monsters, exitPos, stairsUp, stairsDown, size };
+}
+
+function placeItems(map, items, count, type) {
+    const size = map.length;
+    for (let i = 0; i < count; i++) {
+        let attempts = 0;
+        while (attempts < 100) {
+            const x = 1 + Math.floor(Math.random() * (size-2));
+            const z = 1 + Math.floor(Math.random() * (size-2));
+            if (map[x][z] === 0 && !isNearItem(items, x, z, 2)) {
+                items.push({ x, z, type });
+                break;
+            }
+            attempts++;
+        }
+    }
+}
+
+function isNear(list, x, z, dist) {
+    for (let item of list) {
+        if (Math.abs(item.x - x) < dist && Math.abs(item.z - z) < dist) return true;
+    }
+    return false;
+}
+
+function isNearItem(items, x, z, dist) {
+    for (let item of items) {
+        if (Math.abs(item.x - x) < dist && Math.abs(item.z - z) < dist) return true;
+    }
+    return false;
+}
+
+// ============================================================
+// 2. CLASS GAME ENGINE
+// ============================================================
+
+class Game {
+    constructor() {
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x1a1a2e);
+        this.scene.fog = new THREE.Fog(0x1a1a2e, 12, 20);
+        
+        this.clock = new THREE.Clock();
+        this.floors = [];
+        this.currentFloor = 0;
+        this.players = [];
+        this.monsters = [];
+        this.bullets = [];
+        this.particles = [];
+        this.keys = { p1: 0, p2: 0 };
+        this.items = { p1: 0, p2: 0 };
+        
+        // Khởi tạo các tầng
+        for (let f = 0; f < CONFIG.maxFloors; f++) {
+            this.floors.push(createFloorPlan(f));
+        }
+        
+        this.setupLighting();
+        this.setupPlayers();
+        this.setupMonsters();
+        this.loadFloor(this.currentFloor);
+        this.setupControls();
+        this.setupMinimaps();
+        this.setupUI();
+        
+        document.getElementById('loading').style.display = 'none';
+        this.animate();
+    }
+    
+    setupLighting() {
+        const ambient = new THREE.AmbientLight(0x404060, 0.6);
+        this.scene.add(ambient);
+        
+        const dirLight = new THREE.DirectionalLight(0xffeedd, 1.2);
+        dirLight.position.set(10, 20, 10);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        dirLight.shadow.camera.near = 0.1;
+        dirLight.shadow.camera.far = 50;
+        this.scene.add(dirLight);
+        
+        const fillLight = new THREE.DirectionalLight(0x4466ff, 0.3);
+        fillLight.position.set(-10, 5, -10);
+        this.scene.add(fillLight);
+        
+        // Đèn trần phát sáng
+        const hemi = new THREE.HemisphereLight(0x445566, 0x221133, 0.5);
+        this.scene.add(hemi);
+    }
+    
+    setupPlayers() {
+        // Player 1 (trái)
+        const p1 = new Player('p1', new THREE.Vector3(2, 1.5, 2), 0);
+        p1.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 30);
+        p1.camera.position.copy(p1.position);
+        p1.camera.position.y = 1.5;
+        this.players.push(p1);
+        
+        // Player 2 (phải)
+        const p2 = new Player('p2', new THREE.Vector3(18, 1.5, 18), Math.PI);
+        p2.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 30);
+        p2.camera.position.copy(p2.position);
+        p2.camera.position.y = 1.5;
+        this.players.push(p2);
+        
+        // Gắn camera vào DOM
+        document.getElementById('player1-view').appendChild(p1.camera.domElement);
+        document.getElementById('player2-view').appendChild(p2.camera.domElement);
+        
+        // Lưu tham chiếu cho minimap
+        this.players[0].viewId = 'player1-view';
+        this.players[1].viewId = 'player2-view';
+    }
+    
+    setupMonsters() {
+        this.monsters = [];
+        // Monster sẽ được tạo khi load floor
+    }
+    
+    loadFloor(floorIndex) {
+        // Xóa các object cũ
+        const toRemove = [];
+        this.scene.children.forEach(child => {
+            if (child.userData && child.userData.isFloorObject) {
+                toRemove.push(child);
+            }
+        });
+        toRemove.forEach(child => {
+            this.scene.remove(child);
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) child.material.dispose();
+        });
+        
+        const floorData = this.floors[floorIndex];
+        this.currentMap = floorData.map;
+        this.currentFloorItems = [...floorData.items];
+        this.currentMonsterData = floorData.monsters.map(m => ({ ...m }));
+        this.exitPos = floorData.exitPos;
+        this.stairsUp = floorData.stairsUp;
+        this.stairsDown = floorData.stairsDown;
+        this.mapSize = floorData.size;
+        
+        // Build 3D map
+        this.buildMap(floorData.map);
+        
+        // Spawn items
+        this.itemMeshes = [];
+        for (let item of this.currentFloorItems) {
+            this.createItemMesh(item);
+        }
+        
+        // Spawn quái vật
+        for (let mData of this.currentMonsterData) {
+            const monster = new Monster(
+                new THREE.Vector3(mData.x * CONFIG.cellSize + CONFIG.cellSize/2, 0.5, mData.z * CONFIG.cellSize + CONFIG.cellSize/2),
+                mData.isBoss || false
+            );
+            this.monsters.push(monster);
+            this.scene.add(monster.mesh);
+        }
+        
+        // Đặt exit
+        if (this.exitPos) {
+            this.exitMesh = this.createExitMesh(this.exitPos.x * CONFIG.cellSize + CONFIG.cellSize/2, this.exitPos.z * CONFIG.cellSize + CONFIG.cellSize/2);
+            this.scene.add(this.exitMesh);
+        }
+        
+        // Cầu thang
+        if (this.stairsUp) {
+            const s = this.createStairsMesh(this.stairsUp.x * CONFIG.cellSize + CONFIG.cellSize/2, this.stairsUp.z * CONFIG.cellSize + CONFIG.cellSize/2, 'up');
+            this.scene.add(s);
+            this.stairsUpMesh = s;
+        }
+        if (this.stairsDown) {
+            const s = this.createStairsMesh(this.stairsDown.x * CONFIG.cellSize + CONFIG.cellSize/2, this.stairsDown.z * CONFIG.cellSize + CONFIG.cellSize/2, 'down');
+            this.scene.add(s);
+            this.stairsDownMesh = s;
+        }
+        
+        // Cập nhật UI
+        this.updateUI();
+    }
+    
+    buildMap(mapData) {
+        const size = mapData.length;
+        const cell = CONFIG.cellSize;
+        const wallH = CONFIG.wallHeight;
+        
+        // Sàn
+        const floorGeo = new THREE.PlaneGeometry(size * cell, size * cell);
+        const floorMat = new THREE.MeshStandardMaterial({
+            color: 0x2a2a4a,
+            roughness: 0.8,
+            metalness: 0.1,
+            side: THREE.DoubleSide,
+        });
+        const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+        floorMesh.rotation.x = -Math.PI / 2;
+        floorMesh.position.set(size * cell / 2, -0.05, size * cell / 2);
+        floorMesh.userData.isFloorObject = true;
+        this.scene.add(floorMesh);
+        
+        // Lưới kẻ ô
+        const gridHelper = new THREE.GridHelper(size * cell, size, 0x444466, 0x333355);
+        gridHelper.position.set(size * cell / 2, 0, size * cell / 2);
+        gridHelper.userData.isFloorObject = true;
+        this.scene.add(gridHelper);
+        
+        // Tường và các ô
+        const wallMat = new THREE.MeshStandardMaterial({
+            color: 0x6a5a8a,
+            roughness: 0.6,
+            metalness: 0.2,
+        });
+        const wallMatTop = new THREE.MeshStandardMaterial({
+            color: 0x7a6a9a,
+            roughness: 0.5,
+            metalness: 0.1,
+        });
+        
+        for (let x = 0; x < size; x++) {
+            for (let z = 0; z < size; z++) {
+                if (mapData[x][z] === 1) {
+                    // Tường full
+                    const geo = new THREE.BoxGeometry(cell, wallH, cell);
+                    const mesh = new THREE.Mesh(geo, wallMat);
+                    mesh.position.set(x * cell + cell/2, wallH/2, z * cell + cell/2);
+                    mesh.castShadow = true;
+                    mesh.receiveShadow = true;
+                    mesh.userData.isFloorObject = true;
+                    mesh.userData.isWall = true;
+                    this.scene.add(mesh);
+                } else if (mapData[x][z] === 2) {
+                    // Cửa (sẽ xử lý sau)
+                }
+            }
+        }
+        
+        // Viền sáng
+        const edgeMat = new THREE.LineBasicMaterial({ color: 0x8866aa, transparent: true, opacity: 0.1 });
+        for (let x = 0; x < size; x++) {
+            for (let z = 0; z < size; z++) {
+                if (mapData[x][z] === 0) {
+                    // Kiểm tra các ô xung quanh để vẽ viền
+                    const neighbors = [[-1,0],[1,0],[0,-1],[0,1]];
+                    for (let [dx, dz] of neighbors) {
+                        const nx = x + dx, nz = z + dz;
+                        if (nx >= 0 && nx < size && nz >= 0 && nz < size && mapData[nx][nz] === 1) {
+                            // Vẽ một cạnh sáng
+                            const points = [];
+                            const cx = x * cell + cell/2;
+                            const cz = z * cell + cell/2;
+                            if (dx === -1) { points.push(new THREE.Vector3(cx - cell/2, 0.1, cz - cell/2), new THREE.Vector3(cx - cell/2, 0.1, cz + cell/2)); }
+                            else if (dx === 1) { points.push(new THREE.Vector3(cx + cell/2, 0.1, cz - cell/2), new THREE.Vector3(cx + cell/2, 0.1, cz + cell/2)); }
+                            else if (dz === -1) { points.push(new THREE.Vector3(cx - cell/2, 0.1, cz - cell/2), new THREE.Vector3(cx + cell/2, 0.1, cz - cell/2)); }
+                            else if (dz === 1) { points.push(new THREE.Vector3(cx - cell/2, 0.1, cz + cell/2), new THREE.Vector3(cx + cell/2, 0.1, cz + cell/2)); }
+                            if (points.length === 2) {
+                                const geo = new THREE.BufferGeometry().setFromPoints(points);
+                                const line = new THREE.Line(geo, edgeMat);
+                                line.userData.isFloorObject = true;
+                                this.scene.add(line);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    createItemMesh(item) {
+        const x = item.x * CONFIG.cellSize + CONFIG.cellSize/2;
+        const z = item.z * CONFIG.cellSize + CONFIG.cellSize/2;
+        let geo, mat, color, label;
+        
+        switch(item.type) {
+            case 'key':
+                geo = new THREE.TorusGeometry(0.3, 0.1, 8, 12);
+                mat = new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0xff8800, emissiveIntensity: 0.2 });
+                label = '🔑';
+                break;
+            case 'gun':
+                geo = new THREE.BoxGeometry(0.5, 0.1, 0.2);
+                mat = new THREE.MeshStandardMaterial({ color: 0x444466, emissive: 0x2244aa, emissiveIntensity: 0.1 });
+                // Thêm nòng
+                label = '🔫';
+                break;
+            case 'health':
+                geo = new THREE.SphereGeometry(0.3, 8, 8);
+                mat = new THREE.MeshStandardMaterial({ color: 0xff3333, emissive: 0xff0000, emissiveIntensity: 0.3 });
+                label = '❤️';
+                break;
+            default:
+                geo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+                mat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+                label = '?';
+        }
+        
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, 0.8, z);
+        mesh.castShadow = true;
+        mesh.userData.isFloorObject = true;
+        mesh.userData.itemData = item;
+        mesh.userData.label = label;
+        this.scene.add(mesh);
+        
+        // Thêm glow
+        const glowGeo = new THREE.SphereGeometry(0.15, 8, 8);
+        const glowMat = new THREE.MeshBasicMaterial({ color: 0xffff88, transparent: true, opacity: 0.3 });
+        const glow = new THREE.Mesh(glowGeo, glowMat);
+        glow.position.set(x, 0.3, z);
+        glow.userData.isFloorObject = true;
+        this.scene.add(glow);
+        mesh.userData.glow = glow;
+        
+        return mesh;
+    }
+    
+    createExitMesh(x, z) {
+        const group = new THREE.Group();
+        
+        // Cổng
+        const pillarMat = new THREE.MeshStandardMaterial({ color: 0xffdd44, emissive: 0xff8800, emissiveIntensity: 0.3 });
+        const pillar1 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.5, 0.2), pillarMat);
+        pillar1.position.set(-0.8, 1.25, 0);
+        const pillar2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.5, 0.2), pillarMat);
+        pillar2.position.set(0.8, 1.25, 0);
+        group.add(pillar1);
+        group.add(pillar2);
+        
+        // Thanh ngang
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.2, 0.2), pillarMat);
+        bar.position.set(0, 2.4, 0);
+        group.add(bar);
+        
+        // Ánh sáng phát ra
+        const light = new THREE.PointLight(0xffaa00, 1, 3);
+        light.position.set(0, 1.5, 0);
+        group.add(light);
+        
+        group.position.set(x, 0, z);
+        group.userData.isFloorObject = true;
+        group.userData.isExit = true;
+        return group;
+    }
+    
+    createStairsMesh(x, z, direction) {
+        const group = new THREE.Group();
+        const color = direction === 'up' ? 0x44ff88 : 0xff8844;
+        const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.2 });
+        
+        for (let i = 0; i < 4; i++) {
+            const step = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.15, 0.6), mat);
+            const offset = direction === 'up' ? i * 0.2 : (3 - i) * 0.2;
+            step.position.set(0, 0.1 + i * 0.15, 0.6 - i * 0.3);
+            group.add(step);
+        }
+        
+        // Mũi tên chỉ hướng
+        const arrow = new THREE.Mesh(
+            new THREE.ConeGeometry(0.2, 0.4, 6),
+            new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: color, emissiveIntensity: 0.3 })
+        );
+        arrow.position.set(0, 0.8, direction === 'up' ? -0.6 : 0.6);
+        arrow.rotation.x = direction === 'up' ? 0 : Math.PI;
+        group.add(arrow);
+        
+        group.position.set(x, 0, z);
+        group.userData.isFloorObject = true;
+        group.userData.isStairs = true;
+        group.userData.direction = direction;
+        return group;
+    }
+    
+    // ============================================================
+    // 3. CONTROLS
+    // ============================================================
+    
+    setupControls() {
+        this.keysPressed = {};
+        document.addEventListener('keydown', (e) => {
+            this.keysPressed[e.key.toLowerCase()] = true;
+            // Chuyển tầng bằng phím U/D (debug)
+            if (e.key === 'u' || e.key === 'U') {
+                this.changeFloor(1);
+            }
+            if (e.key === 'd' || e.key === 'D') {
+                this.changeFloor(-1);
+            }
+        });
+        document.addEventListener('keyup', (e) => {
+            this.keysPressed[e.key.toLowerCase()] = false;
+        });
+        
+        // Mouse lock cho player 2
+        const p2View = document.getElementById('player2-view');
+        p2View.addEventListener('click', () => {
+            if (!document.pointerLockElement) {
+                p2View.requestPointerLock();
+            }
+        });
+        
+        document.addEventListener('pointerlockchange', () => {
+            this.pointerLocked = document.pointerLockElement === p2View;
+        });
+        
+        document.addEventListener('mousemove', (e) => {
+            if (this.pointerLocked && this.players[1]) {
+                this.players[1].yaw -= e.movementX * 0.002;
+                this.players[1].pitch -= e.movementY * 0.002;
+                this.players[1].pitch = Math.max(-1.2, Math.min(1.2, this.players[1].pitch));
+            }
+        });
+        
+        // Chuột cho P2 click để bắn
+        p2View.addEventListener('mousedown', (e) => {
+            if (e.button === 0 && this.pointerLocked) {
+                this.fireBullet(this.players[1]);
+            }
+        });
+        
+        // Phím bắn cho P1 (Space)
+        document.addEventListener('keydown', (e) => {
+            if (e.key === ' ' && !e.repeat) {
+                this.fireBullet(this.players[0]);
+            }
+        });
+        
+        // Hỗ trợ bắn cho P2 bằng phím Enter
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.repeat) {
+                this.fireBullet(this.players[1]);
+            }
+        });
+    }
+    
+    // ============================================================
+    // 4. BULLET SYSTEM
+    // ============================================================
+    
+    fireBullet(player) {
+        if (player.ammo <= 0) return;
+        player.ammo--;
+        
+        const origin = player.position.clone();
+        origin.y = 1.3;
+        
+        const dir = new THREE.Vector3(0, 0, -1);
+        const euler = new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ');
+        dir.applyEuler(euler);
+        
+        const bullet = {
+            mesh: new THREE.Mesh(
+                new THREE.SphereGeometry(0.08, 6, 6),
+                new THREE.MeshStandardMaterial({ color: 0xffff44, emissive: 0xff8800, emissiveIntensity: 0.5 })
+            ),
+            pos: origin.clone(),
+            dir: dir,
+            speed: 15,
+            life: 2,
+            owner: player.id,
+        };
+        bullet.mesh.position.copy(origin);
+        this.scene.add(bullet.mesh);
+        this.bullets.push(bullet);
+        
+        // Flash
+        const flash = new THREE.PointLight(0xffff88, 2, 2);
+        flash.position.copy(origin);
+        this.scene.add(flash);
+        setTimeout(() => this.scene.remove(flash), 100);
+    }
+    
+    updateBullets(delta) {
+        for (let i = this.bullets.length - 1; i >= 0; i--) {
+            const b = this.bullets[i];
+            b.pos.add(b.dir.clone().multiplyScalar(b.speed * delta));
+            b.mesh.position.copy(b.pos);
+            b.life -= delta;
+            
+            // Kiểm tra va chạm với tường
+            const cellX = Math.floor(b.pos.x / CONFIG.cellSize);
+            const cellZ = Math.floor(b.pos.z / CONFIG.cellSize);
+            if (cellX < 0 || cellX >= this.mapSize || cellZ < 0 || cellZ >= this.mapSize || 
+                this.currentMap[cellX][cellZ] === 1) {
+                this.scene.remove(b.mesh);
+                this.bullets.splice(i, 1);
+                continue;
+            }
+            
+            // Kiểm tra va chạm với quái vật
+            let hitMonster = false;
+            for (let monster of this.monsters) {
+                if (!monster.alive) continue;
+                if (b.pos.distanceTo(monster.mesh.position) < 1.0) {
+                    monster.takeDamage(25);
+                    this.scene.remove(b.mesh);
+                    this.bullets.splice(i, 1);
+                    hitMonster = true;
+                    break;
+                }
+            }
+            if (hitMonster) continue;
+            
+            // Kiểm tra va chạm với người chơi khác (PvP friendly)
+            for (let player of this.players) {
+                if (player.id === b.owner) continue;
+                if (b.pos.distanceTo(player.position) < 0.6) {
+                    player.hp -= 20;
+                    this.scene.remove(b.mesh);
+                    this.bullets.splice(i, 1);
+                    break;
+                }
+            }
+            
+            if (b.life <= 0) {
+                this.scene.remove(b.mesh);
+                this.bullets.splice(i, 1);
+            }
+        }
+    }
+    
+    // ============================================================
+    // 5. UPDATE LOOP
+    // ============================================================
+    
+    animate() {
+        requestAnimationFrame(() => this.animate());
+        const delta = Math.min(this.clock.getDelta(), 0.05);
+        
+        this.updatePlayers(delta);
+        this.updateMonsters(delta);
+        this.updateBullets(delta);
+        this.updateParticles(delta);
+        this.updateMinimaps();
+        this.updateUI();
+        this.checkCollisions();
+        
+        // Render
+        for (let player of this.players) {
+            player.camera.render(this.scene);
+        }
+    }
+    
+    updatePlayers(delta) {
+        const p1 = this.players[0];
+        const p2 = this.players[1];
+        
+        // P1: WASD + QERF
+        this.updatePlayerMovement(p1, delta, {
+            forward: this.keysPressed['w'],
+            backward: this.keysPressed['s'],
+            left: this.keysPressed['a'],
+            right: this.keysPressed['d'],
+            rotLeft: this.keysPressed['q'],
+            rotRight: this.keysPressed['e'],
+            lookUp: this.keysPressed['r'],
+            lookDown: this.keysPressed['f'],
+        });
+        
+        // P2: Mũi tên + chuột (đã xử lý trong mousemove)
+        this.updatePlayerMovement(p2, delta, {
+            forward: this.keysPressed['arrowup'],
+            backward: this.keysPressed['arrowdown'],
+            left: this.keysPressed['arrowleft'],
+            right: this.keysPressed['arrowright'],
+            rotLeft: false,
+            rotRight: false,
+            lookUp: false,
+            lookDown: false,
+        });
+        
+        // Cập nhật camera
+        for (let player of this.players) {
+            player.camera.position.copy(player.position);
+            player.camera.position.y = 1.5;
+            
+            const euler = new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ');
+            player.camera.quaternion.setFromEuler(euler);
+        }
+    }
+    
+    updatePlayerMovement(player, delta, input) {
+        const speed = CONFIG.moveSpeed * delta;
+        const rotSpeed = CONFIG.rotSpeed * delta;
+        
+        // Xoay
+        if (input.rotLeft) player.yaw += rotSpeed;
+        if (input.rotRight) player.yaw -= rotSpeed;
+        if (input.lookUp) player.pitch += rotSpeed * 0.6;
+        if (input.lookDown) player.pitch -= rotSpeed * 0.6;
+        player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+        
+        // Di chuyển
+        const forward = new THREE.Vector3(0, 0, -1);
+        const euler = new THREE.Euler(0, player.yaw, 0, 'YXZ');
+        forward.applyEuler(euler);
+        const right = new THREE.Vector3(1, 0, 0);
+        right.applyEuler(euler);
+        
+        let moveVec = new THREE.Vector3(0, 0, 0);
+        if (input.forward) moveVec.add(forward);
+        if (input.backward) moveVec.sub(forward);
+        if (input.left) moveVec.sub(right);
+        if (input.right) moveVec.add(right);
+        if (moveVec.length() > 0) {
+            moveVec.normalize().multiplyScalar(speed);
+        }
+        
+        // Kiểm tra va chạm tường
+        const newPos = player.position.clone().add(moveVec);
+        if (this.canMove(newPos, player)) {
+            player.position.copy(newPos);
+        } else {
+            // Thử di chuyển theo từng trục
+            const tryX = new THREE.Vector3(newPos.x, player.position.y, player.position.z);
+            if (this.canMove(tryX, player)) {
+                player.position.x = newPos.x;
+            }
+            const tryZ = new THREE.Vector3(player.position.x, player.position.y, newPos.z);
+            if (this.canMove(tryZ, player)) {
+                player.position.z = newPos.z;
+            }
+        }
+        
+        // Giới hạn trong map
+        const maxPos = this.mapSize * CONFIG.cellSize;
+        player.position.x = Math.max(0.3, Math.min(maxPos - 0.3, player.position.x));
+        player.position.z = Math.max(0.3, Math.min(maxPos - 0.3, player.position.z));
+    }
+    
+    canMove(pos, player) {
+        const radius = CONFIG.playerRadius;
+        const cell = CONFIG.cellSize;
+        const size = this.mapSize;
+        
+        // Kiểm tra các ô xung quanh
+        const cx = Math.floor(pos.x / cell);
+        const cz = Math.floor(pos.z / cell);
+        
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dz = -1; dz <= 1; dz++) {
+                const nx = cx + dx;
+                const nz = cz + dz;
+                if (nx < 0 || nx >= size || nz < 0 || nz >= size) return false;
+                if (this.currentMap[nx][nz] === 1) {
+                    // Kiểm tra va chạm với tường
+                    const wallMinX = nx * cell;
+                    const wallMaxX = (nx + 1) * cell;
+                    const wallMinZ = nz * cell;
+                    const wallMaxZ = (nz + 1) * cell;
+                    
+                    // AABB - Circle collision
+                    const closestX = Math.max(wallMinX, Math.min(pos.x, wallMaxX));
+                    const closestZ = Math.max(wallMinZ, Math.min(pos.z, wallMaxZ));
+                    const dist = Math.sqrt((pos.x - closestX)**2 + (pos.z - closestZ)**2);
+                    if (dist < radius) return false;
+                }
+            }
+        }
+        return true;
+    }
+    
+    // ============================================================
+    // 6. MONSTER AI
+    // ============================================================
+    
+    updateMonsters(delta) {
+        for (let monster of this.monsters) {
+            if (!monster.alive) continue;
+            
+            // Tìm người chơi gần nhất
+            let closestPlayer = null;
+            let closestDist = Infinity;
+            for (let player of this.players) {
+                if (player.stunTimer > 0) continue;
+                const dist = monster.mesh.position.distanceTo(player.position);
+                if (dist < closestDist) {
+                    closestDist = dist;
+                    closestPlayer = player;
+                }
+            }
+            
+            if (closestPlayer && closestDist < CONFIG.viewDistance) {
+                // Đuổi theo
+                const dir = new THREE.Vector3()
+                    .copy(closestPlayer.position)
+                    .sub(monster.mesh.position);
+                dir.y = 0;
+                if (dir.length() > 0.5) {
+                    dir.normalize();
+                    // Di chuyển với tránh tường đơn giản
+                    const speed = monster.isBoss ? CONFIG.monsterSpeed * 0.7 : CONFIG.monsterSpeed;
+                    const newPos = monster.mesh.position.clone().add(dir.multiplyScalar(speed * delta));
+                    
+                    // Kiểm tra va chạm tường
+                    const cellX = Math.floor(newPos.x / CONFIG.cellSize);
+                    const cellZ = Math.floor(newPos.z / CONFIG.cellSize);
+                    if (cellX >= 0 && cellX < this.mapSize && cellZ >= 0 && cellZ < this.mapSize &&
+                        this.currentMap[cellX][cellZ] !== 1) {
+                        monster.mesh.position.copy(newPos);
+                    }
+                    
+                    // Xoay về phía người chơi
+                    const targetAngle = Math.atan2(
+                        closestPlayer.position.x - monster.mesh.position.x,
+                        closestPlayer.position.z - monster.mesh.position.z
+                    );
+                    monster.mesh.rotation.y = targetAngle;
+                }
+                
+                // Tấn công nếu gần
+                if (closestDist < 1.2) {
+                    monster.attackTimer -= delta;
+                    if (monster.attackTimer <= 0) {
+                        closestPlayer.hp -= monster.isBoss ? 30 : 15;
+                        closestPlayer.stunTimer = CONFIG.stunDuration;
+                        monster.attackTimer = CONFIG.attackCooldown;
+                        
+                        // Hiệu ứng
+                        this.createHitEffect(closestPlayer.position);
+                    }
+                }
+            }
+            
+            // Hồi phục
+            monster.attackTimer = Math.max(0, monster.attackTimer - delta);
+        }
+    }
+    
+    createHitEffect(pos) {
+        const geo = new THREE.SphereGeometry(0.2, 6, 6);
+        const mat = new THREE.MeshBasicMaterial({ color: 0xff0000, transparent: true, opacity: 0.8 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.copy(pos);
+        mesh.position.y = 1.5;
+        this.scene.add(mesh);
+        this.particles.push({
+            mesh: mesh,
+            life: 0.5,
+            maxLife: 0.5,
+            scale: 0.2,
+        });
+    }
+    
+    updateParticles(delta) {
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            p.life -= delta;
+            p.scale += delta * 2;
+            p.mesh.scale.set(p.scale, p.scale, p.scale);
+            p.mesh.material.opacity = p.life / p.maxLife;
+            if (p.life <= 0) {
+                this.scene.remove(p.mesh);
+                this.particles.splice(i, 1);
+            }
+        }
+    }
+    
+    // ============================================================
+    // 7. COLLISIONS & INTERACTIONS
+    // ============================================================
+    
+    checkCollisions() {
+        // Kiểm tra người chơi với item
+        for (let player of this.players) {
+            for (let i = this.itemMeshes ? this.itemMeshes.length - 1 : -1; i >= 0; i--) {
+                const itemMesh = this.itemMeshes[i];
+                if (!itemMesh) continue;
+                const dist = player.position.distanceTo(itemMesh.position);
+                if (dist < 1.0) {
+                    const itemData = itemMesh.userData.itemData;
+                    this.collectItem(player, itemData);
+                    this.scene.remove(itemMesh);
+                    if (itemMesh.userData.glow) this.scene.remove(itemMesh.userData.glow);
+                    this.itemMeshes.splice(i, 1);
+                    
+                    // Xóa khỏi currentFloorItems
+                    const idx = this.currentFloorItems.findIndex(
+                        it => it.x === itemData.x && it.z === itemData.z && it.type === itemData.type
+                    );
+                    if (idx !== -1) this.currentFloorItems.splice(idx, 1);
+                }
+            }
+        }
+        
+        // Kiểm tra người chơi với exit
+        for (let player of this.players) {
+            if (this.exitMesh) {
+                const dist = player.position.distanceTo(this.exitMesh.position);
+                if (dist < 1.5 && this.keys[player.id] >= 1) {
+                    // Thoát thành công!
+                    this.showPopup('🎉 THOÁT THÀNH CÔNG!', `Người chơi ${player.id === 'p1' ? '1' : '2'} đã tìm thấy lối ra!`);
+                }
+            }
+        }
+        
+        // Kiểm tra người chơi với cầu thang
+        for (let player of this.players) {
+            if (this.stairsUpMesh) {
+                const dist = player.position.distanceTo(this.stairsUpMesh.position);
+                if (dist < 1.2) {
+                    this.changeFloor(1);
+                    return;
+                }
+            }
+            if (this.stairsDownMesh) {
+                const dist = player.position.distanceTo(this.stairsDownMesh.position);
+                if (dist < 1.2) {
+                    this.changeFloor(-1);
+                    return;
+                }
+            }
+        }
+        
+        // Kiểm tra người chơi với quái vật (bị tấn công)
+        for (let player of this.players) {
+            if (player.stunTimer > 0) {
+                player.stunTimer -= 0.016;
+            }
+        }
+    }
+    
+    collectItem(player, itemData) {
+        switch(itemData.type) {
+            case 'key':
+                this.keys[player.id] = (this.keys[player.id] || 0) + 1;
+                break;
+            case 'gun':
+                player.ammo = (player.ammo || 0) + 5;
+                break;
+            case 'health':
+                player.hp = Math.min(100, player.hp + 25);
+                break;
+        }
+        this.items[player.id] = (this.items[player.id] || 0) + 1;
+        this.updateUI();
+    }
+    
+    changeFloor(delta) {
+        let newFloor = this.currentFloor + delta;
+        if (newFloor < 0 || newFloor >= CONFIG.maxFloors) {
+            this.showPopup('🚫 KHÔNG THỂ', 'Không có tầng này!');
+            return;
+        }
+        
+        // Hiệu ứng chuyển cảnh
+        this.showPopup('🌀 CHUYỂN TẦNG', `Đang đến tầng ${newFloor + 1}...`);
+        setTimeout(() => {
+            this.currentFloor = newFloor;
+            document.getElementById('popup').style.display = 'none';
+            this.loadFloor(newFloor);
+            // Đặt lại vị trí người chơi ở vị trí cầu thang
+            const stairsPos = delta > 0 ? this.stairsUp : this.stairsDown;
+            if (stairsPos) {
+                for (let player of this.players) {
+                    player.position.set(
+                        stairsPos.x * CONFIG.cellSize + CONFIG.cellSize/2,
+                        1.5,
+                        stairsPos.z * CONFIG.cellSize + CONFIG.cellSize/2
+                    );
+                }
+            }
+        }, 800);
+    }
+    
+    // ============================================================
+    // 8. UI & MINIMAP
+    // ============================================================
+    
+    setupUI() {
+        this.updateUI();
+    }
+    
+    updateUI() {
+        for (let i = 0; i < this.players.length; i++) {
+            const p = this.players[i];
+            const id = i + 1;
+            document.getElementById(`hp${id}`).textContent = Math.max(0, p.hp);
+            document.getElementById(`ammo${id}`).textContent = p.ammo || 0;
+            document.getElementById(`keys${id}`).textContent = this.keys[p.id] || 0;
+            document.getElementById(`items${id}`).textContent = this.items[p.id] || 0;
+            document.getElementById(`floor${id}`).textContent = this.currentFloor + 1;
+        }
+    }
+    
+    setupMinimaps() {
+        this.minimapCanvas1 = document.getElementById('minimap1');
+        this.minimapCanvas2 = document.getElementById('minimap2');
+        this.minimapCtx1 = this.minimapCanvas1.getContext('2d');
+        this.minimapCtx2 = this.minimapCanvas2.getContext('2d');
+    }
+    
+    updateMinimaps() {
+        this.drawMinimap(this.minimapCtx1, this.players[0]);
+        this.drawMinimap(this.minimapCtx2, this.players[1]);
+    }
+    
+    drawMinimap(ctx, player) {
+        const size = 180;
+        const cellSize = size / 12; // 12x12 ô hiển thị
+        const halfView = 6 * cellSize;
+        
+        ctx.clearRect(0, 0, size, size);
+        
+        // Vị trí trung tâm
+        const px = player.position.x;
+        const pz = player.position.z;
+        const mapSize = this.mapSize * CONFIG.cellSize;
+        
+        // Vẽ map xung quanh
+        const startX = Math.max(0, Math.floor((px - halfView) / CONFIG.cellSize));
+        const endX = Math.min(this.mapSize, Math.ceil((px + halfView) / CONFIG.cellSize));
+        const startZ = Math.max(0, Math.floor((pz - halfView) / CONFIG.cellSize));
+        const endZ = Math.min(this.mapSize, Math.ceil((pz + halfView) / CONFIG.cellSize));
+        
+        for (let x = startX; x < endX; x++) {
+            for (let z = startZ; z < endZ; z++) {
+                const screenX = (x * CONFIG.cellSize + CONFIG.cellSize/2 - (px - halfView)) / (halfView * 2) * size;
+                const screenY = (z * CONFIG.cellSize + CONFIG.cellSize/2 - (pz - halfView)) / (halfView * 2) * size;
+                
+                if (this.currentMap[x][z] === 1) {
+                    ctx.fillStyle = '#3a2a5a';
+                    ctx.fillRect(screenX - cellSize/2, screenY - cellSize/2, cellSize, cellSize);
+                } else {
+                    ctx.fillStyle = '#1a1a2e';
+                    ctx.fillRect(screenX - cellSize/2, screenY - cellSize/2, cellSize, cellSize);
+                }
+            }
+        }
+        
+        // Vẽ items
+        for (let item of this.currentFloorItems) {
+            const screenX = (item.x * CONFIG.cellSize + CONFIG.cellSize/2 - (px - halfView)) / (halfView * 2) * size;
+            const screenY = (item.z * CONFIG.cellSize + CONFIG.cellSize/2 - (pz - halfView)) / (halfView * 2) * size;
+            if (screenX >= 0 && screenX <= size && screenY >= 0 && screenY <= size) {
+                ctx.fillStyle = item.type === 'key' ? '#ffcc00' : item.type === 'gun' ? '#4488ff' : '#ff4444';
+                ctx.beginPath();
+                ctx.arc(screenX, screenY, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        
+        // Vẽ quái vật
+        for (let monster of this.monsters) {
+            if (!monster.alive) continue;
+            const screenX = (monster.mesh.position.x - (px - halfView)) / (halfView * 2) * size;
+            const screenY = (monster.mesh.position.z - (pz - halfView)) / (halfView * 2) * size;
+            if (screenX >= 0 && screenX <= size && screenY >= 0 && screenY <= size) {
+                ctx.fillStyle = monster.isBoss ? '#ff2200' : '#ff6644';
+                ctx.beginPath();
+                ctx.arc(screenX, screenY, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        
+        // Vẽ exit
+        if (this.exitPos) {
+            const screenX = (this.exitPos.x * CONFIG.cellSize + CONFIG.cellSize/2 - (px - halfView)) / (halfView * 2) * size;
+            const screenY = (this.exitPos.z * CONFIG.cellSize + CONFIG.cellSize/2 - (pz - halfView)) / (halfView * 2) * size;
+            if (screenX >= 0 && screenX <= size && screenY >= 0 && screenY <= size) {
+                ctx.fillStyle = '#ffdd44';
+                ctx.font = '12px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('⭐', screenX, screenY + 4);
+            }
+        }
+        
+        // Vẽ người chơi
+        ctx.fillStyle = '#44ff88';
+        ctx.beginPath();
+        ctx.arc(size/2, size/2, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#88ffbb';
+        ctx.beginPath();
+        ctx.arc(size/2, size/2, 2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    
+    showPopup(title, desc) {
+        document.getElementById('popup-title').textContent = title;
+        document.getElementById('popup-desc').textContent = desc;
+        document.getElementById('popup').style.display = 'block';
+    }
+}
+
+// ============================================================
+// 9. CLASS PLAYER
+// ============================================================
+
+class Player {
+    constructor(id, position, yaw) {
+        this.id = id;
+        this.position = position.clone();
+        this.yaw = yaw || 0;
+        this.pitch = 0;
+        this.hp = 100;
+        this.ammo = 0;
+        this.stunTimer = 0;
+        this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 30);
+        this.camera.position.copy(position);
+        this.camera.position.y = 1.5;
+    }
+}
+
+// ============================================================
+// 10. CLASS MONSTER
+// ============================================================
+
+class Monster {
+    constructor(position, isBoss = false) {
+        this.isBoss = isBoss;
+        this.alive = true;
+        this.hp = isBoss ? 100 : 40;
+        this.maxHp = this.hp;
+        this.attackTimer = 0;
+        
+        const color = isBoss ? 0xcc2244 : 0x8844aa;
+        const geo = new THREE.CylinderGeometry(isBoss ? 0.8 : 0.5, isBoss ? 0.9 : 0.6, isBoss ? 1.6 : 1.0, 8);
+        const mat = new THREE.MeshStandardMaterial({
+            color: color,
+            emissive: isBoss ? 0x440000 : 0x220044,
+            emissiveIntensity: 0.3,
+            roughness: 0.4,
+            metalness: 0.1,
+        });
+        this.mesh = new THREE.Mesh(geo, mat);
+        this.mesh.position.copy(position);
+        this.mesh.position.y = isBoss ? 0.9 : 0.6;
+        this.mesh.castShadow = true;
+        
+        // Mắt
+        const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff3333, emissive: 0xff0000, emissiveIntensity: 0.5 });
+        for (let side of [-1, 1]) {
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), eyeMat);
+            eye.position.set(side * 0.2, 0.15, -0.4);
+            this.mesh.add(eye);
+        }
+    }
+    
+    takeDamage(amount) {
+        this.hp -= amount;
+        if (this.hp <= 0) {
+            this.alive = false;
+            this.mesh.visible = false;
+            // Hiệu ứng nổ
+            // (để đơn giản, chỉ ẩn)
+        }
+    }
+}
+
+// ============================================================
+// 11. KHỞI CHẠY GAME
+// ============================================================
+
+const game = new Game();
+
+// Debug: hiển thị thông tin điều khiển trên console
+console.log('🎮 HƯỚNG DẪN CHƠI:');
+console.log('P1: WASD di chuyển, Q/E xoay, R/F nhìn lên/xuống, Space bắn');
+console.log('P2: Mũi tên di chuyển, Chuột xoay/nhìn, Enter bắn');
+console.log('U/D: Chuyển tầng (debug)');
+console.log('🔑 Nhặt key để mở cổng exit');
+
+</script>
+</body>
+</html>
